@@ -222,6 +222,7 @@ max_tool_calls: 5
                 });
 
                 const data = await response.json();
+console.log("AI RESPONSE:", JSON.stringify(data, null, 2));
                 console.log(
     "WEB SEARCH USAGE:",
     data.usage?.server_tool_use_details
