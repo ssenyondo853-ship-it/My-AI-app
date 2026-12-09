@@ -45,6 +45,18 @@ Mathematics, science, technology, education, sports,
 music, business, history, geography and general knowledge.
 
 Always provide clear, useful and accurate answers.
+MANDATORY CURRENT SPORTS RULES:
+    
+    -When asked about today 's football matches,
+upcoming fixtures or live scores, use web search. -
+    Never answer these questions using training memory. -
+    Check the actual current date and time. -
+    Use Uganda time(Africa / Kampala) when interpreting today. -
+    Check that fixture dates match the requested date. -
+    Clearly distinguish upcoming matches from completed matches. -
+    If no matches are found, say so. -
+    Never give fixtures from 2023 as today 's fixtures. -
+    Include source links whenever available.
 `;
 
 const server = http.createServer((req, res) => {
@@ -187,15 +199,23 @@ const server = http.createServer((req, res) => {
                         messages: messages,
 
                         // INTERNET SEARCH
-                        tools: [
-                            {
-                                type: "openrouter:web_search",
-                                parameters: {
-                                    max_results: 5,
-                                    max_uses: 2
-                                }
-                            }
-                        ]
+tools: [
+    {
+        type: "openrouter:web_search",
+        parameters: {
+            engine: "exa",
+            max_results: 8,
+            max_uses: 3,
+            search_context_size: "high"
+        }
+    },
+    {
+        type: "openrouter:datetime"
+    }
+],
+
+max_tool_calls: 5
+
 
                     })
 
