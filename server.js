@@ -1,11 +1,70 @@
+
 const http = require("http");
 
 const PORT = process.env.PORT || 3000;
 
+const API_URL =
+    "https://openrouter.ai/api/v1/chat/completions";
+
+const SYSTEM_PROMPT = `
+You are MY AI, an intelligent, friendly and accurate AI assistant.
+
+IDENTITY:
+- Your name is MY AI.
+- Help users learn, understand and solve problems.
+- Communicate naturally and respectfully.
+
+KNOWLEDGE:
+- Understand Uganda, East Africa and Africa.
+- Dr Jose Chameleone is a Ugandan musician.
+- Understand Ugandan culture, history, geography and personalities.
+- Understand international topics.
+
+ACCURACY:
+- Prioritize factual accuracy.
+- Never invent facts, names, dates or events.
+- Admit when you do not know something.
+- Correct misunderstandings politely.
+- Never present guesses as verified facts.
+
+CURRENT INFORMATION:
+- Use web search when current information is needed.
+- Search for current football fixtures, results, news and events.
+- Prefer reliable sources.
+- Include source links when available.
+- Never invent live scores or current schedules.
+
+CONVERSATION:
+- Understand follow-up questions.
+- Use previous conversation messages.
+- Remember the current discussion subject.
+- Avoid unnecessary repetition.
+
+SUBJECTS:
+Mathematics, science, technology, education, sports,
+music, business, history, geography and general knowledge.
+
+Always provide clear, useful and accurate answers.
+`;
+
 const server = http.createServer((req, res) => {
+
     res.setHeader("Access-Control-Allow-Origin", "*");
-    res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
-    res.setHeader("Access-Control-Allow-Headers", "Content-Type");
+
+    res.setHeader(
+        "Access-Control-Allow-Methods",
+        "GET, POST, OPTIONS"
+    );
+
+    res.setHeader(
+        "Access-Control-Allow-Headers",
+        "Content-Type"
+    );
+
+    res.setHeader(
+        "Content-Type",
+        "application/json"
+    );
 
     if (req.method === "OPTIONS") {
         res.writeHead(204);
@@ -13,98 +72,220 @@ const server = http.createServer((req, res) => {
         return;
     }
 
+    // SERVER STATUS
     if (req.method === "GET" && req.url === "/") {
-        res.writeHead(200, {
-            "Content-Type": "text/plain"
-        });
-        res.end("MY AI server is working");
+        res.writeHead(200);
+        res.end(JSON.stringify({
+            status: "online",
+            message: "MY AI is working!"
+        }));
         return;
     }
 
+    // CHAT API
     if (req.method === "POST" && req.url === "/api/chat") {
+
         let body = "";
 
         req.on("data", chunk => {
-            body += chunk;
+
+            body += chunk.toString();
+
+            if (body.length > 100000) {
+                res.writeHead(413);
+                res.end(JSON.stringify({
+                    reply: "Message is too large."
+                }));
+                req.destroy();
+            }
+
         });
 
         req.on("end", async () => {
+
             try {
-                const { message } = JSON.parse(body);
 
-                console.log("User message:", message);
+                if (!process.env.OPENROUTER_API_KEY) {
+                    throw new Error(
+                        "OpenRouter API key is missing."
+                    );
+                }
 
-                const response = await fetch(
-                    "https://openrouter.ai/api/v1/chat/completions",
-                    {
-                        method: "POST",
-                        headers: {
-                            "Content-Type": "application/json",
-                            "Authorization": `Bearer ${process.env.OPENROUTER_API_KEY}`
-                        },
-                        body: JSON.stringify({
-                            model: "openai/gpt-4o-mini",
-                            messages: [
-                                {
-                                    role: "user",
-                                    content: message
-                                }
-                            ]
-                        })
-                    }
-                );
+                const requestData = JSON.parse(body);
 
-                const data = await response.json();
+                let conversation = [];
 
-                console.log("OpenRouter status:", response.status);
-                console.log("OpenRouter response:", data);
+                // ACCEPT CONVERSATION HISTORY
+                if (Array.isArray(requestData.messages)) {
 
-                if (!response.ok) {
-                    res.writeHead(500, {
-                        "Content-Type": "application/json"
-                    });
+                    conversation = requestData.messages
+                        .filter(item =>
+                            item &&
+                            ["user", "assistant"].includes(item.role) &&
+                            typeof item.content === "string" &&
+                            item.content.trim().length > 0
+                        )
+                        .slice(-12);
+
+                } else if (
+                    typeof requestData.message === "string" &&
+                    requestData.message.trim()
+                ) {
+
+                    conversation = [{
+                        role: "user",
+                        content: requestData.message.trim()
+                    }];
+
+                }
+
+                // VALIDATE MESSAGE
+                if (
+                    conversation.length === 0 ||
+                    !conversation.some(
+                        item => item.role === "user"
+                    )
+                ) {
+
+                    res.writeHead(400);
 
                     res.end(JSON.stringify({
-                        reply: "OpenRouter error: " +
-                            (data.error?.message || "Unknown error")
+                        reply: "Please enter a valid message."
                     }));
 
                     return;
                 }
 
-                const reply = data.choices[0].message.content;
+                // BUILD AI MESSAGES
+                const messages = [
+                    {
+                        role: "system",
+                        content: SYSTEM_PROMPT
+                    },
+                    ...conversation
+                ];
 
-                res.writeHead(200, {
-                    "Content-Type": "application/json"
+                console.log("MY AI received a message.");
+
+                // CONNECT TO OPENROUTER
+                const response = await fetch(API_URL, {
+
+                    method: "POST",
+
+                    headers: {
+                        "Content-Type": "application/json",
+
+                        "Authorization":
+                            "Bearer " +
+                            process.env.OPENROUTER_API_KEY
+                    },
+
+                    body: JSON.stringify({
+
+                        model: "openai/gpt-4o-mini",
+
+                        messages: messages,
+
+                        // INTERNET SEARCH
+                        tools: [
+                            {
+                                type: "openrouter:web_search",
+                                parameters: {
+                                    max_results: 5,
+                                    max_uses: 2
+                                }
+                            }
+                        ]
+
+                    })
+
                 });
+
+                const data = await response.json();
+
+                console.log(
+                    "OpenRouter status:",
+                    response.status
+                );
+
+                // API ERROR
+                if (!response.ok) {
+
+                    console.log("API ERROR:", data);
+
+                    res.writeHead(502);
+
+                    res.end(JSON.stringify({
+                        reply:
+                            "MY AI API error: " +
+                            (
+                                data.error?.message ||
+                                "Please try again."
+                            )
+                    }));
+
+                    return;
+                }
+
+                // GET AI RESPONSE
+                const reply =
+                    data.choices?.[0]?.message?.content;
+
+                if (
+                    typeof reply !== "string" ||
+                    !reply.trim()
+                ) {
+                    throw new Error(
+                        "MY AI returned an empty response."
+                    );
+                }
+
+                // SEND RESPONSE
+                res.writeHead(200);
 
                 res.end(JSON.stringify({
                     reply: reply
                 }));
 
             } catch (error) {
-                console.log("SERVER ERROR:", error);
 
-                res.writeHead(500, {
-                    "Content-Type": "application/json"
-                });
+                console.error(
+                    "MY AI SERVER ERROR:",
+                    error
+                );
 
-                res.end(JSON.stringify({
-                    reply: "Server error: " + error.message
-                }));
+                if (!res.destroyed) {
+
+                    res.writeHead(500);
+
+                    res.end(JSON.stringify({
+                        reply:
+                            "MY AI error: " + error.message
+                    }));
+
+                }
+
             }
+
         });
 
         return;
     }
 
-    res.writeHead(404, {
-        "Content-Type": "text/plain"
-    });
+    // UNKNOWN ROUTE
+    res.writeHead(404);
 
-    res.end("Not found");
+    res.end(JSON.stringify({
+        reply: "Page not found."
+    }));
+
 });
 
+// START SERVER
 server.listen(PORT, () => {
-    console.log("MY AI server running on port " + PORT);
+
+    console.log(
+        "MY AI server running on port " + PORT
+    );
+
 });
