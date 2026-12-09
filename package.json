@@ -1,5 +1,5 @@
-{
-  "name": "my ai",
+
+"name": "my-ai-app",
   "version": "1.0.0",
   "description": "MY AI chatbot",
   "main": "server.js",
@@ -9,4 +9,4 @@
   "engines": {
     "node": ">=18"
   }
-}
+
